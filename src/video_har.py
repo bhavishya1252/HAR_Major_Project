@@ -103,6 +103,7 @@ class VideoActivityAnalyzer:
         )
 
     def _detect_face_and_upperbody(self, gray_work):
+        work_h, work_w = gray_work.shape[:2]
         face_box = None
         upper_box = None
 
@@ -112,7 +113,7 @@ class VideoActivityAnalyzer:
             )
             if len(faces) > 0:
                 x, y, w, h = max(faces, key=lambda b: b[2] * b[3])
-                face_box = (x / self.WORK_W, y / self.WORK_H, w / self.WORK_W, h / self.WORK_H)
+                face_box = (x / work_w, y / work_h, w / work_w, h / work_h)
 
         if face_box is None and self.profile_cascade is not None:
             profiles = self.profile_cascade.detectMultiScale(
@@ -120,7 +121,7 @@ class VideoActivityAnalyzer:
             )
             if len(profiles) > 0:
                 x, y, w, h = max(profiles, key=lambda b: b[2] * b[3])
-                face_box = (x / self.WORK_W, y / self.WORK_H, w / self.WORK_W, h / self.WORK_H)
+                face_box = (x / work_w, y / work_h, w / work_w, h / work_h)
 
         if self.upperbody_cascade is not None:
             uppers = self.upperbody_cascade.detectMultiScale(
@@ -128,11 +129,12 @@ class VideoActivityAnalyzer:
             )
             if len(uppers) > 0:
                 x, y, w, h = max(uppers, key=lambda b: b[2] * b[3])
-                upper_box = (x / self.WORK_W, y / self.WORK_H, w / self.WORK_W, h / self.WORK_H)
+                upper_box = (x / work_w, y / work_h, w / work_w, h / work_h)
 
         return face_box, upper_box
 
     def _detect_hog(self, gray_work):
+        work_h, work_w = gray_work.shape[:2]
         # Run HOG every 2nd frame for low latency, reusing immediate prior box in between
         if self.frame_index % 2 == 0 or self.last_hog_box is None:
             boxes, weights = self.hog.detectMultiScale(
@@ -143,10 +145,10 @@ class VideoActivityAnalyzer:
                 if float(weights[best_idx]) > 0.35:
                     x, y, w, h = boxes[best_idx]
                     self.last_hog_box = (
-                        max(0.0, x / self.WORK_W),
-                        max(0.0, y / self.WORK_H),
-                        min(1.0, w / self.WORK_W),
-                        min(1.0, h / self.WORK_H),
+                        max(0.0, x / work_w),
+                        max(0.0, y / work_h),
+                        min(1.0, w / work_w),
+                        min(1.0, h / work_h),
                     )
                 else:
                     self.last_hog_box = None
@@ -155,6 +157,8 @@ class VideoActivityAnalyzer:
         return self.last_hog_box
 
     def _extract_foreground_box(self, gray_flow, bgr_work, motion_active_ratio):
+        flow_h, flow_w = gray_flow.shape[:2]
+        work_h, work_w = bgr_work.shape[:2]
         lr = 0.002 if motion_active_ratio > 0.04 else 0.008
         fg_mask = self.bg_subtractor.apply(gray_flow, learningRate=lr)
 
@@ -167,11 +171,11 @@ class VideoActivityAnalyzer:
         fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_CLOSE, kernel)
 
         contours, _ = cv2.findContours(fg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        frame_area = float(self.FLOW_W * self.FLOW_H)
+        frame_area = float(flow_w * flow_h)
         valid = [c for c in contours if cv2.contourArea(c) >= 0.015 * frame_area]
 
         if valid:
-            fg_box, area_ratio = _contours_bounding_box(valid, self.FLOW_W, self.FLOW_H)
+            fg_box, area_ratio = _contours_bounding_box(valid, flow_w, flow_h)
             self.last_fg_box = fg_box
             self.last_fg_age = 0
             return fg_box, area_ratio
@@ -191,13 +195,13 @@ class VideoActivityAnalyzer:
             salient = cv2.morphologyEx(salient, cv2.MORPH_OPEN, kernel)
             salient = cv2.morphologyEx(salient, cv2.MORPH_CLOSE, kernel)
             s_contours, _ = cv2.findContours(salient, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            work_area = float(self.WORK_W * self.WORK_H)
+            work_area = float(work_w * work_h)
             s_valid = [
                 c for c in s_contours
                 if 0.015 * work_area <= cv2.contourArea(c) <= 0.78 * work_area
             ]
             if s_valid:
-                fg_box, area_ratio = _contours_bounding_box(s_valid, self.WORK_W, self.WORK_H)
+                fg_box, area_ratio = _contours_bounding_box(s_valid, work_w, work_h)
                 self.last_fg_box = fg_box
                 self.last_fg_age = 0
                 return fg_box, area_ratio
@@ -211,6 +215,7 @@ class VideoActivityAnalyzer:
         return None, 0.0
 
     def _compute_optical_flow(self, gray_flow):
+        flow_h, flow_w = gray_flow.shape[:2]
         metrics = {
             "mean_mag": 0.0,
             "active_ratio": 0.0,
@@ -221,7 +226,7 @@ class VideoActivityAnalyzer:
             "vy_signed": 0.0,
             "spread": 0.0,
         }
-        if self.prev_flow_gray is None:
+        if self.prev_flow_gray is None or self.prev_flow_gray.shape != gray_flow.shape:
             self.prev_flow_gray = gray_flow
             return metrics
 
@@ -250,7 +255,7 @@ class VideoActivityAnalyzer:
             ys, xs = np.where(active)
             if len(xs) > 3:
                 metrics["spread"] = float(
-                    0.5 * (np.std(xs) / self.FLOW_W + np.std(ys) / self.FLOW_H)
+                    0.5 * (np.std(xs) / flow_w + np.std(ys) / flow_h)
                 )
 
         return metrics
@@ -447,10 +452,21 @@ class VideoActivityAnalyzer:
         if bgr_frame is None or bgr_frame.size == 0:
             raise ValueError("Empty video frame")
 
-        bgr_work = cv2.resize(bgr_frame, (self.WORK_W, self.WORK_H))
+        orig_h, orig_w = bgr_frame.shape[:2]
+        work_w = self.WORK_W
+        work_h = max(120, min(480, int(round(work_w * orig_h / max(orig_w, 1)))))
+        flow_w = self.FLOW_W
+        flow_h = max(60, min(240, int(round(flow_w * orig_h / max(orig_w, 1)))))
+
+        if self.prev_flow_gray is not None and self.prev_flow_gray.shape != (flow_h, flow_w):
+            self.bg_subtractor = cv2.createBackgroundSubtractorMOG2(
+                history=80, varThreshold=28, detectShadows=False
+            )
+
+        bgr_work = cv2.resize(bgr_frame, (work_w, work_h))
         gray_work = cv2.cvtColor(bgr_work, cv2.COLOR_BGR2GRAY)
         gray_flow = cv2.GaussianBlur(
-            cv2.resize(gray_work, (self.FLOW_W, self.FLOW_H)), (5, 5), 0
+            cv2.resize(gray_work, (flow_w, flow_h)), (5, 5), 0
         )
 
         flow_metrics = self._compute_optical_flow(gray_flow)
@@ -465,8 +481,8 @@ class VideoActivityAnalyzer:
 
         if person_box is not None:
             px, py, pw, ph = person_box
-            phys_w = max(pw * self.WORK_W, 1.0)
-            phys_h = max(ph * self.WORK_H, 1.0)
+            phys_w = max(pw * work_w, 1.0)
+            phys_h = max(ph * work_h, 1.0)
             aspect = phys_h / phys_w
             centroid_y = py + ph * 0.5
         else:

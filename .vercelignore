@@ -1,0 +1,11 @@
+venv/
+dataset/
+.git/
+__pycache__/
+*.pyc
+*.sqlite3
+models/har_model.keras
+har_website/staticfiles/
+har_website/media/
+.vscode/
+.idea/

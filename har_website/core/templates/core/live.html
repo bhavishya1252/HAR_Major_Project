@@ -19,6 +19,7 @@
     position: relative;
     width: 100%;
     aspect-ratio: 4 / 3;
+    max-height: 62vh;
     background: #090d16;
     border-radius: 12px;
     overflow: hidden;
@@ -31,6 +32,9 @@ video { width: 100%; height: 100%; object-fit: contain; background: #090d16; }
 .video-placeholder { position: absolute; text-align: center; color: #64748b; padding: 20px; }
 
 .controls-row { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+@media (max-width: 600px) {
+    .controls-row .btn { flex: 1 1 135px; text-align: center; padding: 11px 12px; }
+}
 .status-row {
     display: flex;
     align-items: center;
@@ -160,6 +164,7 @@ video { width: 100%; height: 100%; object-fit: contain; background: #090d16; }
 
         <div class="controls-row">
             <button class="btn btn-primary" onclick="startCamera()">▶ Start Webcam</button>
+            <button class="btn btn-secondary" id="switchCamBtn" onclick="switchCamera()">🔄 Back / Front</button>
             <button class="btn btn-secondary" onclick="document.getElementById('videoFileInput').click()">🎬 Test Video Live</button>
             <button class="btn btn-danger" onclick="stopStream()">⏹ Stop</button>
         </div>
@@ -284,6 +289,7 @@ let needsReset = true;
 let streamId = "live-" + Date.now();
 let lastLoggedActivity = null;
 let lastUiActivity = null;
+let currentFacingMode = "environment";
 
 function showError(msg) {
     errorBanner.innerText = msg;
@@ -312,15 +318,20 @@ function resetStreamState(label) {
 }
 
 async function startCamera() {
-    resetStreamState("Webcam Live & CV Active");
+    const camLabel = currentFacingMode === "environment" ? "Back Camera Live" : "Front Camera Live";
+    resetStreamState(camLabel + " & CV Active");
     try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
             throw new Error("Browser webcam API unavailable (requires localhost or HTTPS).");
         }
-        stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: 640, height: 480 },
-            audio: false
-        });
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: { ideal: currentFacingMode }, width: { ideal: 640 }, height: { ideal: 480 } },
+                audio: false
+            });
+        } catch (constraintErr) {
+            stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
         video.srcObject = stream;
         video.loop = false;
         await video.play();
@@ -330,6 +341,16 @@ async function startCamera() {
         statusBadge.className = "status-pill status-err";
         statusBadge.innerText = "● Webcam Error";
         showError("Camera error: " + err.message + " — You can also use 'Test Video Live' with an .mp4/.webm file.");
+    }
+}
+
+function switchCamera() {
+    currentFacingMode = currentFacingMode === "environment" ? "user" : "environment";
+    if (stream) {
+        startCamera();
+    } else {
+        const btn = document.getElementById("switchCamBtn");
+        btn.innerText = currentFacingMode === "environment" ? "🔄 Camera: Back" : "🔄 Camera: Front";
     }
 }
 
@@ -458,7 +479,17 @@ async function processFrame() {
     isProcessing = true;
 
     try {
-        captureCtx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+        // Match capture canvas aspect ratio to mobile portrait or desktop landscape video
+        const vw = video.videoWidth || 320;
+        const vh = video.videoHeight || 240;
+        const scale = 320 / Math.max(vw, vh);
+        const cw = Math.max(120, Math.round(vw * scale));
+        const ch = Math.max(120, Math.round(vh * scale));
+        if (captureCanvas.width !== cw || captureCanvas.height !== ch) {
+            captureCanvas.width = cw;
+            captureCanvas.height = ch;
+        }
+        captureCtx.drawImage(video, 0, 0, cw, ch);
         const frameDataUrl = captureCanvas.toDataURL("image/jpeg", 0.72);
 
         const autoSave = document.getElementById("autoSaveLog").checked;

@@ -87,7 +87,14 @@ Open **[http://127.0.0.1:8000/](http://127.0.0.1:8000/)** and register a new acc
 
 This repository is ready for one-click deployment on **Render**, **Railway**, or **Docker**:
 
-### Option A: Render (Blueprint via `render.yaml`)
+### Option A: Vercel (Serverless + Mobile HTTPS Live Camera)
+1. Push your repo to GitHub.
+2. Go to [vercel.com/new](https://vercel.com/new) and import `bhavishya1252/HAR_Major_Project`.
+3. Vercel automatically detects `vercel.json` and `api/index.py`.
+4. Add environment variable `SECRET_KEY` (and optional `DATABASE_URL` from Neon/Supabase Postgres for permanent accounts & history across cold starts).
+5. Click **Deploy** — open the `https://*.vercel.app` link on your **mobile phone** anywhere!
+
+### Option B: Render (Blueprint via `render.yaml`)
 1. Push your repo to GitHub.
 2. In Render Dashboard, click **New + -> Blueprint** and select `bhavishya1252/HAR_Major_Project`.
 3. Render automatically reads `render.yaml`, builds with `requirements.txt`, runs `collectstatic` + `migrate`, and starts Gunicorn with health check at `/health/`.

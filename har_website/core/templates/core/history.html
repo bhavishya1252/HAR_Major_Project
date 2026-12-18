@@ -58,6 +58,7 @@ td {
     </div>
 
     {% if predictions %}
+        <div class="table-responsive">
         <table>
             <thead>
                 <tr>
@@ -84,6 +85,7 @@ td {
                 {% endfor %}
             </tbody>
         </table>
+        </div>
     {% else %}
         <div class="empty-state">
             <div style="font-size: 36px; margin-bottom: 8px;">📜</div>

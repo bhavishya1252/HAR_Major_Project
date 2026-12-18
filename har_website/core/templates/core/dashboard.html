@@ -154,6 +154,7 @@ td {
     </div>
 
     {% if recent_predictions %}
+        <div class="table-responsive">
         <table>
             <thead>
                 <tr>
@@ -178,6 +179,7 @@ td {
                 {% endfor %}
             </tbody>
         </table>
+        </div>
     {% else %}
         <div class="empty-state">
             No predictions recorded yet. Try testing a sample or running the live camera!

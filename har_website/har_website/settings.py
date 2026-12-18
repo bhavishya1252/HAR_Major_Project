@@ -15,7 +15,7 @@ SECRET_KEY = os.environ.get(
     "django-insecure-fcfskzq0n$i7jdd&b#5nyuj)yu^&6y67i2x%qwe89qcv^idqgy",
 )
 
-DEBUG = os.environ.get("DEBUG", "True").lower() in ("1", "true", "yes")
+DEBUG = os.environ.get("DEBUG", "False" if os.environ.get("VERCEL") else "True").lower() in ("1", "true", "yes")
 
 _raw_hosts = os.environ.get("ALLOWED_HOSTS", "*")
 ALLOWED_HOSTS = [h.strip() for h in _raw_hosts.split(",") if h.strip()]
@@ -25,7 +25,12 @@ _csrf_origins = [
     for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
     if o.strip()
 ]
-for _env_host in ("RENDER_EXTERNAL_HOSTNAME", "RAILWAY_PUBLIC_DOMAIN"):
+for _env_host in (
+    "RENDER_EXTERNAL_HOSTNAME",
+    "RAILWAY_PUBLIC_DOMAIN",
+    "VERCEL_URL",
+    "VERCEL_PROJECT_PRODUCTION_URL",
+):
     _host_val = os.environ.get(_env_host, "").strip()
     if _host_val:
         if _host_val not in ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS:
@@ -33,6 +38,9 @@ for _env_host in ("RENDER_EXTERNAL_HOSTNAME", "RAILWAY_PUBLIC_DOMAIN"):
         _origin = f"https://{_host_val}"
         if _origin not in _csrf_origins:
             _csrf_origins.append(_origin)
+
+if os.environ.get("VERCEL") and "https://*.vercel.app" not in _csrf_origins:
+    _csrf_origins.append("https://*.vercel.app")
 
 _fly_app = os.environ.get("FLY_APP_NAME", "").strip()
 if _fly_app:
@@ -88,7 +96,10 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "har_website.wsgi.application"
 
-_default_sqlite = os.environ.get("SQLITE_PATH", str(BASE_DIR / "db.sqlite3"))
+_default_sqlite = os.environ.get(
+    "SQLITE_PATH",
+    "/tmp/db.sqlite3" if os.environ.get("VERCEL") else str(BASE_DIR / "db.sqlite3"),
+)
 if os.environ.get("DATABASE_URL"):
     DATABASES = {
         "default": dj_database_url.config(
@@ -118,6 +129,7 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+WHITENOISE_USE_FINDERS = bool(os.environ.get("VERCEL"))
 
 STORAGES = {
     "default": {

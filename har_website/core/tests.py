@@ -115,6 +115,18 @@ class VideoCVTests(TestCase):
             self.assertEqual(res["activity"], expected)
             self.assertTrue(res["person_detected"])
 
+    def test_portrait_mobile_camera_preserves_aspect_ratio(self):
+        analyzer = video_har.VideoActivityAnalyzer()
+        res = None
+        for _ in range(8):
+            f = np.full((320, 240, 3), 230, dtype=np.uint8)
+            cv2.circle(f, (120, 50), 14, (50, 40, 40), -1)
+            cv2.rectangle(f, (100, 66), (140, 270), (40, 70, 120), -1)
+            res = analyzer.process_frame(f)
+        self.assertEqual(res["activity"], "STANDING")
+        self.assertTrue(res["person_detected"])
+        self.assertGreater(res["telemetry"]["aspect_ratio"], 2.0)
+
     def test_analyze_video_file_reads_actual_frames(self):
         walk_path = _write_temp_avi(_make_walking_frames(16))
         lay_path = _write_temp_avi(_make_laying_frames(10))
