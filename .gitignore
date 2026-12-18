@@ -11,8 +11,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Database
+# Database & Static/Media outputs
 *.sqlite3
+har_website/staticfiles/
+har_website/media/
 
 # Archives / Compressed files
 *.zip

@@ -1,0 +1,1 @@
+web: python har_website/manage.py migrate --noinput && python har_website/manage.py collectstatic --noinput && gunicorn --chdir har_website har_website.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120

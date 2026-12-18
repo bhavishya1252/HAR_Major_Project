@@ -1,264 +1,209 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Upload File / Video | HAR</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+{% extends "core/base.html" %}
+{% block title %}Upload File / Video{% endblock %}
 
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: #0f172a;
-            color: white;
-            min-height: 100vh;
-        }
+{% block extra_css %}
+.drop-zone {
+    border: 2px dashed rgba(56, 189, 248, 0.4);
+    border-radius: 12px;
+    padding: 38px 20px;
+    text-align: center;
+    background: rgba(15, 23, 42, 0.5);
+    transition: 0.25s;
+    cursor: pointer;
+}
+.drop-zone:hover, .drop-zone.dragover {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.08);
+}
+.drop-icon { font-size: 46px; margin-bottom: 10px; }
+.file-input { display: none; }
+.result-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 20px;
+    margin-top: 15px;
+}
+@media (max-width: 750px) { .result-grid { grid-template-columns: 1fr; } }
+.result-hero {
+    background: #0f172a;
+    border-radius: 12px;
+    padding: 24px;
+    text-align: center;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+}
+.hero-icon { font-size: 50px; margin-bottom: 8px; }
+.hero-act { font-size: 26px; font-weight: bold; color: #38bdf8; }
+.hero-conf { font-size: 15px; color: #4ade80; font-weight: 600; margin-top: 4px; }
+.meta-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 18px;
+    text-align: left;
+}
+.meta-item {
+    background: rgba(30, 41, 59, 0.8);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+}
+.meta-item span { display: block; color: #64748b; font-size: 11px; }
+.prob-item { margin-bottom: 11px; }
+.prob-header { display: flex; justify-content: space-between; font-size: 13px; color: #cbd5e1; margin-bottom: 4px; }
+.bar-bg { background: #0f172a; height: 9px; border-radius: 5px; overflow: hidden; }
+.bar-fill { background: linear-gradient(90deg, #2563eb, #38bdf8); height: 100%; border-radius: 5px; }
+.timeline-list { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+.timeline-chip {
+    background: #0f172a;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 12px;
+    color: #cbd5e1;
+}
+{% endblock %}
 
-        .navbar {
-            background: #1e293b;
-            padding: 16px 45px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-        }
-
-        .logo {
-            font-size: 26px;
-            font-weight: bold;
-        }
-
-        .logo a {
-            color: white;
-            text-decoration: none;
-        }
-
-        .logo span {
-            color: #38bdf8;
-        }
-
-        .nav-links {
-            display: flex;
-            align-items: center;
-            gap: 20px;
-        }
-
-        .nav-links a {
-            color: #cbd5e1;
-            text-decoration: none;
-            font-size: 15px;
-            transition: 0.3s;
-        }
-
-        .nav-links a:hover, .nav-links a.active {
-            color: #38bdf8;
-        }
-
-        .container {
-            max-width: 900px;
-            margin: 35px auto;
-            padding: 0 20px;
-        }
-
-        .header-section {
-            margin-bottom: 25px;
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-end;
-            flex-wrap: wrap;
-            gap: 15px;
-        }
-
-        .header-section h1 {
-            font-size: 28px;
-            color: #f8fafc;
-        }
-
-        .header-section p {
-            color: #94a3b8;
-            font-size: 14px;
-            margin-top: 4px;
-        }
-
-        .card-box {
-            background: #1e293b;
-            border-radius: 16px;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            padding: 30px;
-            margin-bottom: 25px;
-        }
-
-        .drop-zone {
-            border: 2px dashed rgba(56, 189, 248, 0.4);
-            border-radius: 12px;
-            padding: 40px 20px;
-            text-align: center;
-            background: rgba(15, 23, 42, 0.5);
-            transition: 0.3s;
-            cursor: pointer;
-        }
-
-        .drop-zone:hover {
-            border-color: #38bdf8;
-            background: rgba(15, 23, 42, 0.8);
-        }
-
-        .drop-icon {
-            font-size: 48px;
-            margin-bottom: 12px;
-        }
-
-        .file-input {
-            display: none;
-        }
-
-        .btn {
-            display: inline-block;
-            padding: 12px 28px;
-            background: #2563eb;
-            color: white;
-            border: none;
-            border-radius: 8px;
-            font-size: 15px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: 0.3s;
-            margin-top: 18px;
-        }
-
-        .btn:hover {
-            background: #38bdf8;
-            color: #0f172a;
-        }
-
-        .alert {
-            padding: 12px 18px;
-            border-radius: 8px;
-            margin-bottom: 20px;
-            font-size: 14px;
-        }
-
-        .alert-success {
-            background: rgba(34, 197, 94, 0.2);
-            border: 1px solid #22c55e;
-            color: #86efac;
-        }
-
-        .alert-error {
-            background: rgba(239, 68, 68, 0.2);
-            border: 1px solid #ef4444;
-            color: #fca5a5;
-        }
-
-        /* Result Card */
-        .result-hero {
-            background: #0f172a;
-            border-radius: 12px;
-            padding: 24px;
-            text-align: center;
-            border: 1px solid rgba(56, 189, 248, 0.3);
-            margin-top: 15px;
-        }
-
-        .hero-icon {
-            font-size: 50px;
-            margin-bottom: 8px;
-        }
-
-        .hero-act {
-            font-size: 28px;
-            font-weight: bold;
-            color: #38bdf8;
-        }
-
-        .hero-conf {
-            font-size: 16px;
-            color: #4ade80;
-            font-weight: 600;
-            margin-top: 4px;
-        }
-    </style>
-</head>
-<body>
-
-<div class="navbar">
-    <div class="logo">
-        <a href="{% url 'home' %}">HAR<span>.</span></a>
+{% block content %}
+<div class="header-section">
+    <div>
+        <h1>Upload Sensor Data / Video</h1>
+        <p>Upload UCI HAR 561-feature sensor files (.txt / .csv) or recorded videos (.mp4 / .avi / .mov / .mkv / .webm)</p>
     </div>
-
-    <div class="nav-links">
-        <a href="{% url 'dashboard' %}">Dashboard</a>
-        <a href="{% url 'live' %}">Live Camera</a>
-        <a href="{% url 'predict_sample' %}">Dataset Test</a>
-        <a href="{% url 'upload' %}" class="active">Upload</a>
-        <a href="{% url 'history' %}">History</a>
-        <a href="{% url 'logout' %}" style="color: #f87171;">Logout</a>
-    </div>
+    <a href="{% url 'dashboard' %}" style="color: #38bdf8; text-decoration: none; font-size: 14px;">&larr; Back to Dashboard</a>
 </div>
 
-<div class="container">
-
-    <div class="header-section">
-        <div>
-            <h1>Upload Sensor Data / Video</h1>
-            <p>Upload accelerometer/gyroscope readings (.txt / .csv) or recorded motion video (.mp4)</p>
+{% if messages %}
+    {% for message in messages %}
+        <div class="alert alert-{% if 'error' in message.tags %}error{% elif 'warning' in message.tags %}warning{% else %}success{% endif %}">
+            {{ message }}
         </div>
-        <a href="{% url 'dashboard' %}" style="color: #38bdf8; text-decoration: none; font-size: 14px;">&larr; Back to Dashboard</a>
-    </div>
+    {% endfor %}
+{% endif %}
 
-    {% if messages %}
-        {% for message in messages %}
-            <div class="alert alert-{% if message.tags == 'error' %}error{% else %}success{% endif %}">
-                {{ message }}
-            </div>
-        {% endfor %}
-    {% endif %}
+<div class="card-box">
+    <form method="POST" enctype="multipart/form-data" id="uploadForm">
+        {% csrf_token %}
 
-    <div class="card-box">
-        <form method="POST" enctype="multipart/form-data" id="uploadForm">
-            {% csrf_token %}
+        <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+            <div class="drop-icon">📤</div>
+            <h3 style="font-size: 18px; margin-bottom: 6px;">Choose a file or drag &amp; drop here</h3>
+            <p style="color: #94a3b8; font-size: 13px;" id="selectedFileName">
+                Supported: .txt, .csv (561-feature sensor rows) or .mp4, .avi, .mov, .mkv, .webm (video)
+            </p>
+        </div>
 
-            <div class="drop-zone" onclick="document.getElementById('fileInput').click()">
-                <div class="drop-icon">📤</div>
-                <h3 style="font-size: 18px; margin-bottom: 6px;">Choose a file or drag & drop here</h3>
-                <p style="color: #94a3b8; font-size: 13px;" id="selectedFileName">
-                    Supported: .txt, .csv (sensor features) or .mp4, .avi, .mov (video)
-                </p>
-            </div>
+        <input
+            type="file"
+            id="fileInput"
+            name="file"
+            class="file-input"
+            accept=".txt,.csv,.mp4,.avi,.mov,.mkv,.webm"
+            onchange="fileSelected(this)"
+        >
 
-            <input type="file" id="fileInput" name="file" class="file-input" onchange="fileSelected(this)">
+        <div style="text-align: center;">
+            <button type="submit" class="btn btn-primary" style="margin-top: 18px; padding: 12px 28px;">🚀 Upload &amp; Run Classification</button>
+        </div>
+    </form>
+</div>
 
-            <div style="text-align: center;">
-                <button type="submit" class="btn">🚀 Upload & Run Classification</button>
-            </div>
-        </form>
-    </div>
+{% if result %}
+<div class="card-box">
+    <h2 style="font-size: 18px; margin-bottom: 10px;">Classification Result: {{ file_name }}</h2>
 
-    {% if result %}
-    <div class="card-box">
-        <h2 style="font-size: 18px; margin-bottom: 10px;">Classification Result: {{ file_name }}</h2>
-
+    <div class="result-grid">
         <div class="result-hero">
             <div class="hero-icon">{{ result.icon }}</div>
             <div class="hero-act">{{ result.activity }}</div>
-            <div class="hero-conf">Confidence: {{ result.confidence }}%</div>
+            <div class="hero-conf">
+                {% if result.activity == "NO_PERSON" %}
+                    No Subject Detected
+                {% else %}
+                    Confidence: {{ result.confidence }}%
+                {% endif %}
+            </div>
+
+            {% if file_type == "video" and result.video_meta %}
+            <div class="meta-grid">
+                <div class="meta-item"><span>Duration</span><strong>{{ result.video_meta.duration_sec }}s</strong></div>
+                <div class="meta-item"><span>Resolution</span><strong>{{ result.video_meta.resolution }}</strong></div>
+                <div class="meta-item"><span>Frames Analyzed</span><strong>{{ result.video_meta.frames_analyzed }}</strong></div>
+                <div class="meta-item"><span>Person Detected</span><strong>{{ result.video_meta.person_detected_pct }}%</strong></div>
+                <div class="meta-item"><span>Avg Motion</span><strong>{{ result.video_meta.avg_motion }}</strong></div>
+                <div class="meta-item"><span>Peak Motion</span><strong>{{ result.video_meta.peak_motion }}</strong></div>
+            </div>
+            {% elif file_type == "sensor" %}
+            <div class="meta-grid">
+                <div class="meta-item"><span>Sensor Windows</span><strong>{{ result.num_windows }}</strong></div>
+                <div class="meta-item"><span>Feature Vector</span><strong>561-dim UCI HAR</strong></div>
+            </div>
+            {% endif %}
+        </div>
+
+        <div>
+            <h3 style="font-size: 13px; text-transform: uppercase; color: #94a3b8; margin-bottom: 12px; letter-spacing: 0.5px;">
+                Probability Distribution
+            </h3>
+            {% for act, prob in result.probabilities.items %}
+            <div class="prob-item">
+                <div class="prob-header">
+                    <span>{{ act }}</span>
+                    <span style="font-weight: 600; {% if act == result.activity %}color: #38bdf8;{% endif %}">{{ prob }}%</span>
+                </div>
+                <div class="bar-bg">
+                    <div class="bar-fill" style="width: {{ prob }}%;"></div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    {% if file_type == "video" and result.timeline %}
+    <div style="margin-top: 20px;">
+        <h3 style="font-size: 13px; text-transform: uppercase; color: #94a3b8; letter-spacing: 0.5px;">
+            Detected Video Timeline
+        </h3>
+        <div class="timeline-list">
+            {% for seg in result.timeline %}
+            <div class="timeline-chip">
+                {{ seg.icon }} <strong>{{ seg.activity }}</strong> · {{ seg.start_sec }}s – {{ seg.end_sec }}s ({{ seg.peak_conf }}%)
+            </div>
+            {% endfor %}
         </div>
     </div>
     {% endif %}
-
 </div>
+{% endif %}
+{% endblock %}
 
+{% block extra_js %}
 <script>
+const fileInput = document.getElementById("fileInput");
+const dropZone = document.getElementById("dropZone");
+
 function fileSelected(input) {
     if (input.files && input.files[0]) {
-        document.getElementById("selectedFileName").innerText = "Selected: " + input.files[0].name;
+        const sizeKb = (input.files[0].size / 1024).toFixed(1);
+        document.getElementById("selectedFileName").innerText = "Selected: " + input.files[0].name + " (" + sizeKb + " KB)";
     }
 }
-</script>
 
-</body>
-</html>
+dropZone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropZone.classList.add("dragover");
+});
+
+dropZone.addEventListener("dragleave", () => {
+    dropZone.classList.remove("dragover");
+});
+
+dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        fileInput.files = e.dataTransfer.files;
+        fileSelected(fileInput);
+    }
+});
+</script>
+{% endblock %}

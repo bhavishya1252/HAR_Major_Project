@@ -1,129 +1,114 @@
 # Human Activity Recognition (HAR) - Major Project
 
-An end-to-end Deep Learning system that recognizes and classifies human physical activities with **93.38% test accuracy**.
+An end-to-end Deep Learning & Computer Vision system that recognizes and classifies human physical activities with **93.38% test accuracy**.
 
-Includes a full-featured **Django Web Dashboard**, **Live Camera Activity Recognition**, **Dataset Sample Evaluator**, **File/Video Upload Classifier**, and **CLI Testing Tools**.
+Includes a full-featured **Django Web Dashboard**, **Real-Time Live Camera CV Recognition** (Farneback Optical Flow + HOG/Haar Posture Classifier), **Dataset Sample Evaluator**, **Sensor/Video Upload Classifier**, and **CLI Testing Tools**.
 
 ---
 
-##  Key Features
+## Key Features
 
-- ** Deep Learning Classifier**: Multi-Layer Perceptron (MLP) neural network trained on UCI HAR sensor data.
+- **Deep Learning Sensor Classifier**: 4-layer MLP (`561 -> 256 -> 128 -> 64 -> 6`) trained on UCI HAR smartphone sensor data with pure-NumPy inference (`< 1 ms`).
 - **6 Physical Activities Recognized**:
-  1. `WALKING` 
-  2. `WALKING_UPSTAIRS` 
-  3. `WALKING_DOWNSTAIRS` 
-  4. `SITTING` 
+  1. `WALKING`
+  2. `WALKING_UPSTAIRS`
+  3. `WALKING_DOWNSTAIRS`
+  4. `SITTING`
   5. `STANDING`
-  6. `LAYING` 
-- ** Real-Time Live Camera AI**: WebRTC browser webcam feed with real-time optical motion analysis and dynamic probability gauges.
-- ** Dataset Sample Tester**: Interactive UI to evaluate the model on any of the 2,947 UCI HAR test samples with complete probability distribution.
-- ** File / Video Upload**: Upload accelerometer/gyroscope readings (`.txt`, `.csv`) or motion video files (`.mp4`) for instant classification.
-- ** User Authentication**: Register, Login, Logout with session management and user-specific prediction history.
-- ** Ultra-Fast Pure NumPy Inference Engine**: Zero DLL dependency issues, boots in milliseconds, and tested 100% bug-free.
+  6. `LAYING`
+- **Real-Time Live Camera & Video AI**: Browser webcam (`WebRTC`) or live video stream analyzed frame-by-frame with bounding-box overlay, optical flow vector, and probability gauges.
+- **Dataset Sample Tester**: Interactive evaluator for UCI HAR test samples (full 2,947 local samples or bundled 30 cloud demo samples).
+- **File / Video Upload**: Upload UCI HAR 561-feature sensor files (`.txt`, `.csv`) or recorded videos (`.mp4`, `.avi`, `.mov`, `.mkv`, `.webm`) with activity timeline extraction.
+- **User Authentication & History**: Register, Login, Logout, and user-specific `ActivityPrediction` database logs.
 
 ---
 
-##  Project Architecture & File Connections
+## Project Architecture
 
 ```
 HAR_Major_Project/
 │
-├── dataset/                     # UCI HAR Dataset
-│   └── UCI_HAR/
-│       ├── test/                # Test features & labels (X_test.txt, y_test.txt)
-│       └── train/               # Training features & labels (X_train.txt, y_train.txt)
+├── models/
+│   ├── har_model.keras          # Trained Keras model
+│   ├── har_weights.npz          # Pure NumPy weights for fast inference
+│   └── demo_test_samples.npz    # 30 bundled test samples for cloud deployment
 │
-├── models/                      # Trained Neural Network Models
-│   ├── har_model.keras          # Full Keras deep learning model
-│   └── har_weights.npz          # Exported pure NumPy weights for fast inference
-│
-├── src/                         # Core Machine Learning & CLI Modules
-│   ├── har_predictor.py         # Central prediction engine connecting models to web & CLI
+├── src/
+│   ├── har_predictor.py         # Pure NumPy sensor MLP inference + batch parser
+│   ├── video_har.py             # OpenCV optical flow & HOG/Haar CV activity analyzer
 │   ├── app.py                   # Interactive CLI prediction tester
-│   ├── live_prediction.py       # Desktop OpenCV live camera recognition with HUD
-│   ├── test_prediction.py       # Quick single-sample prediction evaluator
-│   ├── train_model.py           # Deep Learning training script
-│   ├── har_model.py             # Model architecture definition
-│   ├── camera_test.py           # Basic webcam diagnostic test
-│   ├── pose_test.py             # MediaPipe pose estimation test
+│   ├── live_prediction.py       # Desktop OpenCV live camera window
+│   ├── pose_test.py             # Webcam human & posture detection diagnostic
+│   ├── test_prediction.py       # Single-sample CLI check
+│   ├── train_model.py           # Optional Keras training script (requires TensorFlow)
 │   └── test_system.py           # End-to-end integration test suite
 │
-├── har_website/                 # Django Web Application
+├── har_website/
 │   ├── core/
 │   │   ├── models.py            # ActivityPrediction database model
-│   │   ├── views.py             # View controllers connecting har_predictor to web UI
+│   │   ├── views.py             # Auth, Dashboard, Live CV API, Upload, History, /health/
 │   │   ├── urls.py              # URL routing
-│   │   └── templates/core/      # Modern frontend templates
-│   │       ├── home.html        # Landing page
-│   │       ├── login.html       # Sign In page
-│   │       ├── register.html    # User Registration page
-│   │       ├── dashboard.html   # Main user dashboard with metrics
-│   │       ├── live.html        # Live camera AI recognition HUD
-│   │       ├── predict.html     # Dataset sample evaluator
-│   │       ├── upload.html      # Sensor data and video upload
-│   │       └── history.html     # Prediction history log
-│   ├── har_website/             # Django project configuration (settings.py, urls.py)
-│   └── manage.py                # Django CLI management script
+│   │   ├── tests.py             # Django unit & integration test suite
+│   │   └── templates/core/      # Shared base.html + responsive dark UI templates
+│   ├── har_website/
+│   │   ├── settings.py          # Dev & production settings (WhiteNoise, env vars, DB URL)
+│   │   ├── urls.py
+│   │   └── wsgi.py
+│   └── manage.py
 │
-├── requirements.txt             # Python dependencies
-└── .gitignore                   # Clean ignore rules
+├── requirements.txt             # Production dependencies
+├── Procfile                     # PaaS start command (Render / Railway / Heroku)
+├── render.yaml                  # One-click Render Blueprint
+├── Dockerfile                   # Production container image
+└── .python-version              # Python 3.12.8
 ```
 
 ---
 
-##  How to Run the Project
-
-### 1. Start the Django Web Application
-
-Activate your virtual environment and run the development server:
+## Run Locally
 
 ```powershell
+.\venv\Scripts\python.exe har_website/manage.py migrate
 .\venv\Scripts\python.exe har_website/manage.py runserver
 ```
 
-Open your browser at:
-**[http://127.0.0.1:8000/](http://127.0.0.1:8000/)**
+Open **[http://127.0.0.1:8000/](http://127.0.0.1:8000/)** and register a new account (or log in locally with `admin` / `admin123`).
 
-- **Demo Admin Account**:
-  - Username: `admin`
-  - Password: `admin123`
-- Or register a new account on the Register page.
-
----
-
-### 2. Run the Interactive CLI Tool
+### Run Tests
 
 ```powershell
-.\venv\Scripts\python.exe src/app.py
-```
-
-### 3. Run Desktop Live Camera Recognition (OpenCV)
-
-```powershell
-.\venv\Scripts\python.exe src/live_prediction.py
-```
-
-### 4. Run End-to-End System Integration Tests
-
-```powershell
+.\venv\Scripts\python.exe har_website/manage.py test core
 .\venv\Scripts\python.exe src/test_system.py
 ```
 
 ---
 
-##  Model Performance
+## Cloud Deployment
 
-| Metric | Score |
-|---|---|
-| **Test Accuracy** | **93.38%** |
-| **Input Shape** | 561 features |
-| **Output Classes** | 6 classes |
-| **Inference Latency** | < 1 ms (NumPy Engine) |
+This repository is ready for one-click deployment on **Render**, **Railway**, or **Docker**:
+
+### Option A: Render (Blueprint via `render.yaml`)
+1. Push your repo to GitHub.
+2. In Render Dashboard, click **New + -> Blueprint** and select `bhavishya1252/HAR_Major_Project`.
+3. Render automatically reads `render.yaml`, builds with `requirements.txt`, runs `collectstatic` + `migrate`, and starts Gunicorn with health check at `/health/`.
+
+### Option B: Railway / Heroku (`Procfile`)
+- Connect the GitHub repo; `Procfile` runs migrations, `collectstatic`, and starts `gunicorn --chdir har_website har_website.wsgi:application`.
+- Set environment variables: `DEBUG=False`, `SECRET_KEY=<strong-random-key>`.
+
+### Option C: Docker
+```bash
+docker build -t har-app .
+docker run -p 8000:8000 -e SECRET_KEY="change-me" har-app
+```
 
 ---
 
-##  Authors & Credits
+## Model Performance
 
-Major Project: Human Activity Recognition (HAR) using Deep Learning.
-Dataset: UCI Machine Learning Repository (Human Activity Recognition Using Smartphones).
+| Metric | Score |
+|---|---|
+| **Test Accuracy** | **93.38%** (2,947 UCI HAR test samples) |
+| **Input Shape** | 561 features |
+| **Output Classes** | 6 classes |
+| **Inference Latency** | < 1 ms (NumPy Engine) |

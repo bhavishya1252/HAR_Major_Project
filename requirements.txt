@@ -1,5 +1,7 @@
-numpy
-pandas
-opencv-python
-tensorflow
-django
+Django>=6.0,<7.0
+numpy>=2.0.0
+opencv-python-headless>=4.10.0
+h5py>=3.10.0
+gunicorn>=23.0.0
+whitenoise>=6.8.0
+dj-database-url>=2.3.0

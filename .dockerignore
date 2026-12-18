@@ -1,0 +1,10 @@
+venv/
+.git/
+dataset/
+__pycache__/
+*.pyc
+*.sqlite3
+har_website/staticfiles/
+har_website/media/
+.vscode/
+.idea/

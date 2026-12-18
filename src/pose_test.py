@@ -1,48 +1,65 @@
+"""
+Human Activity Recognition - Human & Posture Detection Diagnostic
+Verifies webcam human detection using OpenCV HOG, Haar cascades, and motion flow.
+"""
+
+import os
+import sys
 import cv2
-import mediapipe as mp
 
-mp_pose = mp.solutions.pose
-mp_drawing = mp.solutions.drawing_utils
+SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
 
-cap = cv2.VideoCapture(0)
+from video_har import VideoActivityAnalyzer
 
-if not cap.isOpened():
-    print("Camera could not be opened.")
-    exit()
 
-print("Camera started successfully!")
-print("Press Q to quit.")
+def main():
+    cap = cv2.VideoCapture(0)
+    if not cap.isOpened():
+        print("Camera could not be opened.")
+        return
 
-with mp_pose.Pose(
-    min_detection_confidence=0.5,
-    min_tracking_confidence=0.5
-) as pose:
+    print("Camera started successfully!")
+    print("Press Q to quit.")
+    analyzer = VideoActivityAnalyzer()
 
     while True:
         ret, frame = cap.read()
-
         if not ret:
             print("Could not read camera frame.")
             break
 
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        result = pose.process(rgb)
+        h, w = frame.shape[:2]
+        res = analyzer.process_frame(frame)
 
-        if result.pose_landmarks:
-            mp_drawing.draw_landmarks(
-                frame,
-                result.pose_landmarks,
-                mp_pose.POSE_CONNECTIONS
-            )
-
+        if res["person_detected"]:
+            if res["person_box"]:
+                px, py, pw, ph = res["person_box"]
+                cv2.rectangle(
+                    frame,
+                    (int(px * w), int(py * h)),
+                    (int((px + pw) * w), int((py + ph) * h)),
+                    (0, 255, 0),
+                    2,
+                )
+            if res["face_box"]:
+                fx, fy, fw, fh = res["face_box"]
+                cv2.rectangle(
+                    frame,
+                    (int(fx * w), int(fy * h)),
+                    (int((fx + fw) * w), int((fy + fh) * h)),
+                    (255, 255, 0),
+                    2,
+                )
             cv2.putText(
                 frame,
-                "Human Detected",
+                f"Human Detected ({res['detector_source']})",
                 (20, 40),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.8,
                 (0, 255, 0),
-                2
+                2,
             )
         else:
             cv2.putText(
@@ -52,15 +69,17 @@ with mp_pose.Pose(
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.8,
                 (0, 0, 255),
-                2
+                2,
             )
 
-        cv2.imshow("HAR Pose Detection", frame)
-
+        cv2.imshow("HAR Human & Posture Detection", frame)
         if cv2.waitKey(1) & 0xFF == ord("q"):
             break
 
-cap.release()
-cv2.destroyAllWindows()
+    cap.release()
+    cv2.destroyAllWindows()
+    print("Pose detection stopped.")
 
-print("Pose detection stopped.")
+
+if __name__ == "__main__":
+    main()

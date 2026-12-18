@@ -1,26 +1,25 @@
 """
-Human Activity Recognition - Live Camera Recognition
-Real-time webcam activity classification using motion features and HAR model.
+Human Activity Recognition - Desktop Live Camera Recognition
+Real-time webcam activity classification using OpenCV optical flow,
+person/posture detection, and temporal CV classification.
 """
 
 import sys
 import os
-import time
 import cv2
-import numpy as np
 
 SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
-import har_predictor
+from video_har import VideoActivityAnalyzer
 
 
 def main():
-    print("=" * 50)
-    print("   HAR - Real-time Camera Activity Recognition")
+    print("=" * 55)
+    print("   HAR - Real-time Camera Activity Recognition (CV)")
     print("   Press 'q' in the camera window to exit")
-    print("=" * 50)
+    print("=" * 55)
 
     cap = cv2.VideoCapture(0)
     if not cap.isOpened():
@@ -29,15 +28,7 @@ def main():
         return
 
     print("Camera initialized successfully. Streaming...")
-
-    prev_gray = None
-    motion_history = []
-    current_activity = "INITIALIZING"
-    current_conf = 0.0
-    last_pred_time = time.time()
-
-    # Preload a sample feature for static baseline
-    X_test, y_test = har_predictor.load_test_dataset()
+    analyzer = VideoActivityAnalyzer()
 
     while True:
         ret, frame = cap.read()
@@ -46,73 +37,83 @@ def main():
             break
 
         h, w = frame.shape[:2]
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        gray = cv2.GaussianBlur(gray, (21, 21), 0)
+        res = analyzer.process_frame(frame)
+        activity = res["activity"]
+        conf = res["confidence"]
+        motion_score = res["motion_score"]
 
-        motion_score = 0.0
-        if prev_gray is not None:
-            delta = cv2.absdiff(prev_gray, gray)
-            thresh = cv2.threshold(delta, 25, 255, cv2.THRESH_BINARY)[1]
-            motion_score = float(np.sum(thresh) / (w * h))
-            motion_history.append(motion_score)
-            if len(motion_history) > 30:
-                motion_history.pop(0)
+        # Draw person bounding box
+        if res["person_box"]:
+            px, py, pw, ph = res["person_box"]
+            x1, y1 = int(px * w), int(py * h)
+            x2, y2 = int((px + pw) * w), int((py + ph) * h)
+            cv2.rectangle(frame, (x1, y1), (x2, y2), (56, 189, 248), 2)
+            cv2.putText(
+                frame,
+                f"Person ({res['detector_source']})",
+                (x1, max(125, y1 - 8)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.5,
+                (56, 189, 248),
+                1,
+            )
 
-        prev_gray = gray
+        # Draw face box
+        if res["face_box"]:
+            fx, fy, fw, fh = res["face_box"]
+            cv2.rectangle(
+                frame,
+                (int(fx * w), int(fy * h)),
+                (int((fx + fw) * w), int((fy + fh) * h)),
+                (234, 179, 8),
+                2,
+            )
 
-        # Predict every 0.3 seconds based on motion dynamics
-        if time.time() - last_pred_time > 0.3 and len(motion_history) > 5:
-            last_pred_time = time.time()
-            avg_motion = float(np.mean(motion_history))
-
-            res = har_predictor.analyze_video_motion(motion_history)
-            current_activity = res["activity"]
-            current_conf = res["confidence"]
-
-        # Draw HUD on frame
         # Dark overlay bar at top
         overlay = frame.copy()
-        cv2.rectangle(overlay, (0, 0), (w, 110), (15, 23, 42), -1)
-        cv2.addWeighted(overlay, 0.75, frame, 0.25, 0, frame)
+        cv2.rectangle(overlay, (0, 0), (w, 115), (15, 23, 42), -1)
+        cv2.addWeighted(overlay, 0.78, frame, 0.22, 0, frame)
 
-        # Title
         cv2.putText(
             frame,
-            "HUMAN ACTIVITY RECOGNITION (AI LIVE)",
-            (20, 30),
+            "HUMAN ACTIVITY RECOGNITION (CV LIVE ENGINE)",
+            (20, 28),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.65,
+            0.6,
             (56, 189, 248),
-            2
+            2,
         )
 
-        # Prediction text
-        color = (34, 197, 94) if current_conf > 70 else (234, 179, 8)
-        text = f"Activity: {current_activity}  ({current_conf:.1f}%)"
+        if activity == "NO_PERSON":
+            color = (148, 163, 184)
+            text = "STANDBY: No person detected"
+        else:
+            color = (34, 197, 94) if conf > 65 else (234, 179, 8)
+            text = f"Activity: {activity}  ({conf:.1f}%)"
+
         cv2.putText(
             frame,
             text,
-            (20, 68),
+            (20, 66),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.85,
+            0.8,
             color,
-            2
+            2,
         )
 
-        # Motion indicator
+        aspect = res["telemetry"].get("aspect_ratio", 0.0)
         cv2.putText(
             frame,
-            f"Motion Level: {motion_score:.2f} | Press 'q' to quit",
-            (20, 95),
+            f"Motion: {motion_score:.1f} | Aspect: {aspect:.2f} | {res['latency_ms']}ms | 'q' quit",
+            (20, 98),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.45,
             (203, 213, 225),
-            1
+            1,
         )
 
         cv2.imshow("HAR - Live Activity Recognition", frame)
-
-        if cv2.waitKey(1) & 0xFF == ord('q'):
+        if cv2.waitKey(1) & 0xFF == ord("q"):
             break
 
     cap.release()

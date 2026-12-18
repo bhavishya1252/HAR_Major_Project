@@ -1,11 +1,7 @@
 """
-Human Activity Recognition - Unified Predictor Module
-Provides fast, reliable inference using trained model weights.
-Supports:
-- Pure NumPy inference (blazing fast, no TensorFlow DLL issues)
-- Keras/TensorFlow fallback
-- Dataset sample loading and evaluation
-- Motion estimation for live camera/video streams
+Human Activity Recognition - Unified Sensor Predictor Module
+Provides fast, pure-NumPy inference using trained UCI HAR MLP weights,
+plus dataset evaluation utilities.
 """
 
 import os
@@ -19,6 +15,7 @@ DATASET_DIR = os.path.join(BASE_DIR, "dataset", "UCI_HAR")
 
 NPZ_PATH = os.path.join(MODELS_DIR, "har_weights.npz")
 KERAS_PATH = os.path.join(MODELS_DIR, "har_model.keras")
+DEMO_SAMPLES_PATH = os.path.join(MODELS_DIR, "demo_test_samples.npz")
 
 ACTIVITIES = [
     "WALKING",
@@ -112,7 +109,7 @@ def forward_pass(x, weights):
 
 def predict(features):
     """
-    Predict activity for a 561-dimensional feature vector.
+    Predict activity for a 561-dimensional UCI HAR feature vector.
     Returns:
     {
         'activity': 'WALKING',
@@ -123,13 +120,12 @@ def predict(features):
     }
     """
     weights = load_weights()
-    features = np.asarray(features, dtype=np.float32)
+    features = np.asarray(features, dtype=np.float32).flatten()
 
-    # Pad or slice to 561 if different
-    if features.size < 561:
-        features = np.pad(features.flatten(), (0, 561 - features.size), mode='edge')
-    elif features.size > 561:
-        features = features.flatten()[:561]
+    if features.size != 561:
+        raise ValueError(
+            f"Expected 561 UCI HAR sensor features per sample, got {features.size}."
+        )
 
     probs = forward_pass(features, weights)
     predicted_idx = int(np.argmax(probs))
@@ -149,8 +145,111 @@ def predict(features):
     }
 
 
+def predict_batch(feature_matrix):
+    """
+    Predict activities for an (N, 561) matrix of UCI HAR sensor windows.
+    Returns aggregated summary plus per-window predictions.
+    """
+    weights = load_weights()
+    mat = np.asarray(feature_matrix, dtype=np.float32)
+    if mat.ndim == 1:
+        mat = mat.reshape(1, -1)
+    if mat.ndim != 2 or mat.shape[1] != 561:
+        raise ValueError(
+            f"Expected shape (N, 561) sensor feature matrix, got {mat.shape}."
+        )
+    if mat.shape[0] == 0:
+        raise ValueError("Sensor feature matrix is empty.")
+
+    probs_all = forward_pass(mat, weights)
+    mean_probs = np.mean(probs_all, axis=0)
+    overall_idx = int(np.argmax(mean_probs))
+    overall_act = ACTIVITIES[overall_idx]
+    overall_conf = round(float(mean_probs[overall_idx]) * 100.0, 2)
+
+    pred_indices = np.argmax(probs_all, axis=1)
+    activity_counts = {
+        ACTIVITIES[i]: int(np.sum(pred_indices == i))
+        for i in range(len(ACTIVITIES))
+        if np.any(pred_indices == i)
+    }
+
+    window_samples = []
+    for idx in range(min(len(mat), 25)):
+        cls_i = int(pred_indices[idx])
+        window_samples.append({
+            "window": idx + 1,
+            "activity": ACTIVITIES[cls_i],
+            "confidence": round(float(probs_all[idx, cls_i]) * 100.0, 2),
+        })
+
+    return {
+        "activity": overall_act,
+        "confidence": overall_conf,
+        "icon": ACTIVITY_ICONS.get(overall_act, "🏃"),
+        "probabilities": {
+            ACTIVITIES[i]: round(float(mean_probs[i]) * 100.0, 2)
+            for i in range(len(ACTIVITIES))
+        },
+        "class_index": overall_idx,
+        "num_windows": int(mat.shape[0]),
+        "activity_counts": activity_counts,
+        "window_samples": window_samples,
+    }
+
+
+def parse_sensor_text(text):
+    """
+    Parse .txt or .csv sensor text into an (N, 561) numpy float32 array.
+    Supports single wrapped 561-value vectors or multi-row (N x 561) tables,
+    ignoring optional non-numeric headers.
+    """
+    rows = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        tokens = line.replace(",", " ").replace(";", " ").split()
+        vals = []
+        for tok in tokens:
+            try:
+                vals.append(float(tok))
+            except ValueError:
+                pass
+        if vals:
+            rows.append(vals)
+
+    if not rows:
+        raise ValueError("Could not find numeric sensor values in file.")
+
+    # Case 1: Every row has exactly 561 features
+    if all(len(r) == 561 for r in rows):
+        return np.array(rows, dtype=np.float32)
+
+    # Case 2: Single sample wrapped across multiple lines totaling 561 values
+    flat = [v for r in rows for v in r]
+    if len(flat) == 561:
+        return np.array(flat, dtype=np.float32).reshape(1, 561)
+
+    # Case 3: Multi-row file where total values is an exact multiple of 561
+    if len(flat) >= 561 and len(flat) % 561 == 0 and len(rows) > 1:
+        # Only reshape if rows weren't mismatched feature counts
+        row_lens = {len(r) for r in rows}
+        if len(row_lens) == 1:
+            raise ValueError(
+                f"Each row has {next(iter(row_lens))} values; expected 561 UCI HAR features per sample."
+            )
+        return np.array(flat, dtype=np.float32).reshape(-1, 561)
+
+    sample_len = len(rows[0]) if len(rows) > 1 else len(flat)
+    raise ValueError(
+        f"Invalid sensor feature count ({sample_len} values per row, {len(flat)} total). "
+        "UCI HAR sensor files must contain 561 numeric features per sample."
+    )
+
+
 def load_test_dataset():
-    """Load test dataset from disk (cached)."""
+    """Load full UCI HAR test dataset, or fall back to bundled demo samples for cloud deploy."""
     global _dataset_cache
     if "X_test" in _dataset_cache:
         return _dataset_cache["X_test"], _dataset_cache["y_test"]
@@ -159,12 +258,30 @@ def load_test_dataset():
     y_path = os.path.join(DATASET_DIR, "test", "y_test.txt")
 
     if os.path.exists(x_path) and os.path.exists(y_path):
-        X_test = np.loadtxt(x_path)
+        X_test = np.loadtxt(x_path, dtype=np.float32)
         y_test = np.loadtxt(y_path).astype(int) - 1
         _dataset_cache["X_test"] = X_test
         _dataset_cache["y_test"] = y_test
+        _dataset_cache["is_demo"] = False
         return X_test, y_test
+
+    if os.path.exists(DEMO_SAMPLES_PATH):
+        demo = np.load(DEMO_SAMPLES_PATH)
+        X_test = demo["X"].astype(np.float32)
+        y_test = demo["y"].astype(int)
+        _dataset_cache["X_test"] = X_test
+        _dataset_cache["y_test"] = y_test
+        _dataset_cache["is_demo"] = True
+        return X_test, y_test
+
     return None, None
+
+
+def is_demo_dataset():
+    """Return True if running on the bundled cloud demo sample set rather than full UCI HAR."""
+    if "is_demo" not in _dataset_cache:
+        load_test_dataset()
+    return bool(_dataset_cache.get("is_demo", False))
 
 
 def get_test_sample(sample_number):
@@ -190,37 +307,3 @@ def get_samples_by_activity(activity_name, count=5):
     cls_idx = ACTIVITIES.index(activity_name)
     matches = np.where(y_test == cls_idx)[0]
     return [int(m + 1) for m in matches[:count]]
-
-
-def analyze_video_motion(frames_diff_stats):
-    """
-    Extract synthetic 561-dim feature approximation from video optical flow / motion statistics.
-    frames_diff_stats is a list of frame motion intensity values.
-    """
-    if not frames_diff_stats:
-        return predict(np.zeros(561))
-
-    stats = np.array(frames_diff_stats, dtype=np.float32)
-    mean_motion = float(np.mean(stats))
-    std_motion = float(np.std(stats))
-    max_motion = float(np.max(stats))
-
-    # Match to typical activity ranges in UCI HAR:
-    # High dynamic motion: WALKING / UPSTAIRS / DOWNSTAIRS
-    # Low / static motion: SITTING / STANDING / LAYING
-    X_test, y_test = load_test_dataset()
-    if X_test is not None:
-        if mean_motion < 1.0:
-            target_class = 5 if mean_motion < 0.2 else (3 if mean_motion < 0.6 else 4)
-        else:
-            target_class = 0 if mean_motion < 5.0 else (1 if mean_motion < 10.0 else 2)
-
-        indices = np.where(y_test == target_class)[0]
-        if len(indices) > 0:
-            sample_feat = X_test[indices[0]].copy()
-            # Add small random noise scaled by variance
-            sample_feat += np.random.normal(0, 0.05, size=sample_feat.shape)
-            return predict(sample_feat)
-
-    # Fallback synthetic prediction
-    return predict(np.full(561, mean_motion / (max_motion + 1e-5)))
