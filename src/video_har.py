@@ -5,11 +5,23 @@ activity classification using OpenCV and NumPy.
 """
 
 import os
+import io
 import time
 import base64
 import threading
 import numpy as np
-import cv2
+
+try:
+    import cv2
+    HAS_CV2 = True
+except Exception:
+    cv2 = None
+    HAS_CV2 = False
+
+try:
+    from PIL import Image
+except Exception:
+    Image = None
 
 ACTIVITIES = [
     "WALKING",
@@ -30,10 +42,12 @@ ACTIVITY_ICONS = {
     "NO_PERSON": "📷",
 }
 
-_CASCADE_DIR = getattr(cv2.data, "haarcascades", "")
+_CASCADE_DIR = getattr(getattr(cv2, "data", None), "haarcascades", "") if HAS_CV2 else ""
 
 
 def _load_cascade(filename):
+    if not HAS_CV2:
+        return None
     path = os.path.join(_CASCADE_DIR, filename) if _CASCADE_DIR else ""
     if path and os.path.exists(path):
         clf = cv2.CascadeClassifier(path)
@@ -91,16 +105,21 @@ class VideoActivityAnalyzer:
         self.last_fg_age = 0
         self.last_updated = time.time()
 
-        self.hog = cv2.HOGDescriptor()
-        self.hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
+        self.hog = None
+        if HAS_CV2:
+            self.hog = cv2.HOGDescriptor()
+            self.hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
 
         self.face_cascade = _load_cascade("haarcascade_frontalface_default.xml")
         self.profile_cascade = _load_cascade("haarcascade_profileface.xml")
         self.upperbody_cascade = _load_cascade("haarcascade_upperbody.xml")
 
-        self.bg_subtractor = cv2.createBackgroundSubtractorMOG2(
-            history=80, varThreshold=28, detectShadows=False
+        self.bg_subtractor = (
+            cv2.createBackgroundSubtractorMOG2(history=80, varThreshold=28, detectShadows=False)
+            if HAS_CV2
+            else None
         )
+        self.bg_ema = None
 
     def _detect_face_and_upperbody(self, gray_work):
         work_h, work_w = gray_work.shape[:2]
@@ -134,6 +153,8 @@ class VideoActivityAnalyzer:
         return face_box, upper_box
 
     def _detect_hog(self, gray_work):
+        if not HAS_CV2 or self.hog is None:
+            return None
         work_h, work_w = gray_work.shape[:2]
         # Run HOG every 2nd frame for low latency, reusing immediate prior box in between
         if self.frame_index % 2 == 0 or self.last_hog_box is None:
@@ -156,41 +177,21 @@ class VideoActivityAnalyzer:
                 self.last_hog_box = None
         return self.last_hog_box
 
-    def _extract_foreground_box(self, gray_flow, bgr_work, motion_active_ratio):
-        flow_h, flow_w = gray_flow.shape[:2]
-        work_h, work_w = bgr_work.shape[:2]
-        lr = 0.002 if motion_active_ratio > 0.04 else 0.008
-        fg_mask = self.bg_subtractor.apply(gray_flow, learningRate=lr)
-
-        # Ignore initial MOG2 warmup frame
-        if self.frame_index == 0:
-            fg_mask[:] = 0
-
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-        fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_OPEN, kernel)
-        fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_CLOSE, kernel)
-
-        contours, _ = cv2.findContours(fg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        frame_area = float(flow_w * flow_h)
-        valid = [c for c in contours if cv2.contourArea(c) >= 0.015 * frame_area]
-
-        if valid:
-            fg_box, area_ratio = _contours_bounding_box(valid, flow_w, flow_h)
-            self.last_fg_box = fg_box
-            self.last_fg_age = 0
-            return fg_box, area_ratio
-
-        # Static clean-background subject fallback (handles stationary subjects from frame 0)
+    def _detect_clean_bg_subject(self, bgr_work, work_w, work_h, kernel=None):
+        """Static clean-background subject fallback (handles stationary subjects from frame 0)."""
         border = np.concatenate([
             bgr_work[:6, :, :].reshape(-1, 3),
             bgr_work[-6:, :, :].reshape(-1, 3),
             bgr_work[:, :6, :].reshape(-1, 3),
             bgr_work[:, -6:, :].reshape(-1, 3),
         ], axis=0)
-        border_std = float(np.mean(np.std(border, axis=0)))
-        if border_std < 18.0:
-            bg_color = np.median(border, axis=0)
-            diff = np.linalg.norm(bgr_work.astype(np.float32) - bg_color.astype(np.float32), axis=2)
+        if float(np.mean(np.std(border, axis=0))) >= 18.0:
+            return None, 0.0
+
+        bg_color = np.median(border, axis=0)
+        diff = np.linalg.norm(bgr_work.astype(np.float32) - bg_color.astype(np.float32), axis=2)
+
+        if HAS_CV2 and kernel is not None:
             salient = (diff > 24.0).astype(np.uint8) * 255
             salient = cv2.morphologyEx(salient, cv2.MORPH_OPEN, kernel)
             salient = cv2.morphologyEx(salient, cv2.MORPH_CLOSE, kernel)
@@ -201,18 +202,70 @@ class VideoActivityAnalyzer:
                 if 0.015 * work_area <= cv2.contourArea(c) <= 0.78 * work_area
             ]
             if s_valid:
-                fg_box, area_ratio = _contours_bounding_box(s_valid, work_w, work_h)
-                self.last_fg_box = fg_box
-                self.last_fg_age = 0
-                return fg_box, area_ratio
+                return _contours_bounding_box(s_valid, work_w, work_h)
+            return None, 0.0
 
-        # Keep brief cache when a subject stopped moving and MOG2 absorbed them
+        ys, xs = np.where(diff > 24.0)
+        area_ratio = len(xs) / float(work_w * work_h)
+        if 0.015 <= area_ratio <= 0.78:
+            bx, by = int(xs.min()), int(ys.min())
+            bw, bh = max(1, int(xs.max()) - bx), max(1, int(ys.max()) - by)
+            return (bx / work_w, by / work_h, bw / work_w, bh / work_h), area_ratio
+        return None, 0.0
+
+    def _get_cached_fg_box(self):
+        """Hold foreground box briefly after a moving subject stops and is absorbed by background model."""
         if self.last_fg_box is not None and self.last_fg_age < 15:
             self.last_fg_age += 1
             return self.last_fg_box, 0.02
-
         self.last_fg_box = None
         return None, 0.0
+
+    def _extract_foreground_box(self, gray_flow, bgr_work, motion_active_ratio):
+        flow_h, flow_w = gray_flow.shape[:2]
+        work_h, work_w = bgr_work.shape[:2]
+        kernel = None
+
+        if HAS_CV2:
+            lr = 0.002 if motion_active_ratio > 0.04 else 0.008
+            fg_mask = self.bg_subtractor.apply(gray_flow, learningRate=lr)
+            if self.frame_index == 0:
+                fg_mask[:] = 0
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_OPEN, kernel)
+            fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_CLOSE, kernel)
+
+            contours, _ = cv2.findContours(fg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            frame_area = float(flow_w * flow_h)
+            valid = [c for c in contours if cv2.contourArea(c) >= 0.015 * frame_area]
+            if valid:
+                fg_box, area_ratio = _contours_bounding_box(valid, flow_w, flow_h)
+                self.last_fg_box = fg_box
+                self.last_fg_age = 0
+                return fg_box, area_ratio
+        else:
+            gf = gray_flow.astype(np.float32)
+            if self.bg_ema is None or self.bg_ema.shape != gf.shape:
+                self.bg_ema = gf.copy()
+            else:
+                diff_bg = np.abs(gf - self.bg_ema) > 18.0
+                self.bg_ema = 0.96 * self.bg_ema + 0.04 * gf
+                ys, xs = np.where(diff_bg)
+                if len(xs) > int(0.015 * flow_w * flow_h):
+                    bx, by = int(xs.min()), int(ys.min())
+                    bw, bh = max(1, int(xs.max()) - bx), max(1, int(ys.max()) - by)
+                    fg_box = (bx / flow_w, by / flow_h, bw / flow_w, bh / flow_h)
+                    self.last_fg_box = fg_box
+                    self.last_fg_age = 0
+                    return fg_box, len(xs) / float(flow_w * flow_h)
+
+        fg_box, area_ratio = self._detect_clean_bg_subject(bgr_work, work_w, work_h, kernel=kernel)
+        if fg_box is not None:
+            self.last_fg_box = fg_box
+            self.last_fg_age = 0
+            return fg_box, area_ratio
+
+        return self._get_cached_fg_box()
 
     def _compute_optical_flow(self, gray_flow):
         flow_h, flow_w = gray_flow.shape[:2]
@@ -230,15 +283,25 @@ class VideoActivityAnalyzer:
             self.prev_flow_gray = gray_flow
             return metrics
 
-        flow = cv2.calcOpticalFlowFarneback(
-            self.prev_flow_gray, gray_flow, None,
-            pyr_scale=0.5, levels=3, winsize=15,
-            iterations=3, poly_n=5, poly_sigma=1.2, flags=0
-        )
-        self.prev_flow_gray = gray_flow
-
-        fx = flow[..., 0]
-        fy = flow[..., 1]
+        if HAS_CV2:
+            flow = cv2.calcOpticalFlowFarneback(
+                self.prev_flow_gray, gray_flow, None,
+                pyr_scale=0.5, levels=3, winsize=15,
+                iterations=3, poly_n=5, poly_sigma=1.2, flags=0
+            )
+            self.prev_flow_gray = gray_flow
+            fx = flow[..., 0]
+            fy = flow[..., 1]
+        else:
+            # Pure-NumPy gradient optical flow fallback
+            prev_f = self.prev_flow_gray.astype(np.float32)
+            curr_f = gray_flow.astype(np.float32)
+            self.prev_flow_gray = gray_flow
+            dt = curr_f - prev_f
+            gy, gx = np.gradient(0.5 * (prev_f + curr_f))
+            denom = gx * gx + gy * gy + 25.0
+            fx = np.clip(-dt * gx / denom, -8.0, 8.0)
+            fy = np.clip(-dt * gy / denom, -8.0, 8.0)
         mag = np.sqrt(fx * fx + fy * fy)
 
         # Threshold above camera sensor grain
@@ -459,15 +522,30 @@ class VideoActivityAnalyzer:
         flow_h = max(60, min(240, int(round(flow_w * orig_h / max(orig_w, 1)))))
 
         if self.prev_flow_gray is not None and self.prev_flow_gray.shape != (flow_h, flow_w):
-            self.bg_subtractor = cv2.createBackgroundSubtractorMOG2(
-                history=80, varThreshold=28, detectShadows=False
+            self.bg_subtractor = (
+                cv2.createBackgroundSubtractorMOG2(history=80, varThreshold=28, detectShadows=False)
+                if HAS_CV2
+                else None
             )
+            self.bg_ema = None
 
-        bgr_work = cv2.resize(bgr_frame, (work_w, work_h))
-        gray_work = cv2.cvtColor(bgr_work, cv2.COLOR_BGR2GRAY)
-        gray_flow = cv2.GaussianBlur(
-            cv2.resize(gray_work, (flow_w, flow_h)), (5, 5), 0
-        )
+        if HAS_CV2:
+            bgr_work = cv2.resize(bgr_frame, (work_w, work_h))
+            gray_work = cv2.cvtColor(bgr_work, cv2.COLOR_BGR2GRAY)
+            gray_flow = cv2.GaussianBlur(
+                cv2.resize(gray_work, (flow_w, flow_h)), (5, 5), 0
+            )
+        else:
+            if Image is None:
+                raise RuntimeError("Neither OpenCV nor Pillow is installed.")
+            rgb_img = Image.fromarray(bgr_frame[:, :, ::-1])
+            bgr_work = np.asarray(rgb_img.resize((work_w, work_h), Image.Resampling.BILINEAR))[:, :, ::-1]
+            gray_work = np.asarray(
+                rgb_img.resize((work_w, work_h), Image.Resampling.BILINEAR).convert("L")
+            )
+            gray_flow = np.asarray(
+                rgb_img.resize((flow_w, flow_h), Image.Resampling.BILINEAR).convert("L")
+            )
 
         flow_metrics = self._compute_optical_flow(gray_flow)
         face_box, upper_box = self._detect_face_and_upperbody(gray_work)
@@ -550,16 +628,24 @@ def analyze_live_frame(bgr_frame, session_id="default", reset=False):
 
 
 def decode_base64_image(data_url):
-    """Decode a base64 / data-URL image string into an OpenCV BGR ndarray."""
+    """Decode a base64 / data-URL image string into a BGR ndarray."""
     if not data_url or not isinstance(data_url, str):
         raise ValueError("Missing image payload")
     encoded = data_url.split(",", 1)[1] if "," in data_url else data_url
     raw = base64.b64decode(encoded)
-    arr = np.frombuffer(raw, dtype=np.uint8)
-    frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if frame is None:
-        raise ValueError("Could not decode image bytes")
-    return frame
+    if HAS_CV2:
+        arr = np.frombuffer(raw, dtype=np.uint8)
+        frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if frame is None:
+            raise ValueError("Could not decode image bytes")
+        return frame
+    if Image is None:
+        raise RuntimeError("Neither OpenCV nor Pillow is available to decode images.")
+    try:
+        img = Image.open(io.BytesIO(raw)).convert("RGB")
+        return np.asarray(img, dtype=np.uint8)[:, :, ::-1].copy()
+    except Exception as exc:
+        raise ValueError(f"Could not decode image bytes: {exc}")
 
 
 def analyze_video_file(video_path, max_samples=60):
@@ -567,6 +653,11 @@ def analyze_video_file(video_path, max_samples=60):
     Open a real video file via OpenCV, sample frames across its duration,
     and classify human activity using optical flow and posture analysis.
     """
+    if not HAS_CV2:
+        raise ValueError(
+            "Server-side video file decoding requires OpenCV. "
+            "Use Live Camera → Test Video Live in your browser instead!"
+        )
     if not os.path.exists(video_path):
         raise FileNotFoundError(f"Video file not found: {video_path}")
 

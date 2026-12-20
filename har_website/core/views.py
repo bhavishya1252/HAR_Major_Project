@@ -30,6 +30,7 @@ def health_check(request):
     return JsonResponse({
         "status": "ok",
         "model_loaded": weights is not None,
+        "cv_backend": "opencv" if video_har.HAS_CV2 else "numpy-pillow",
     })
 
 

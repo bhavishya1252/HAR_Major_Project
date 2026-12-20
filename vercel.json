@@ -6,6 +6,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 30,
+      "includeFiles": "{har_website/**,src/**,models/har_weights.npz,models/demo_test_samples.npz}",
       "excludeFiles": "{dataset/**,models/har_model.keras,venv/**}"
     }
   }

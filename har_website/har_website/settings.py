@@ -48,6 +48,16 @@ if _fly_app:
     if _fly_origin not in _csrf_origins:
         _csrf_origins.append(_fly_origin)
 
+if DEBUG:
+    for _tunnel_origin in (
+        "https://*.lhr.life",
+        "https://*.localhost.run",
+        "https://*.trycloudflare.com",
+        "https://*.ngrok-free.app",
+    ):
+        if _tunnel_origin not in _csrf_origins:
+            _csrf_origins.append(_tunnel_origin)
+
 CSRF_TRUSTED_ORIGINS = _csrf_origins
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -69,6 +79,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "core.middleware.VercelAutoMigrateMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",

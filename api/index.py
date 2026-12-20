@@ -4,7 +4,7 @@ Vercel Serverless WSGI Entrypoint for the HAR Django Web Application.
 
 import os
 import sys
-import threading
+import traceback
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBSITE_DIR = os.path.join(BASE_DIR, "har_website")
@@ -16,35 +16,17 @@ for p in (WEBSITE_DIR, SRC_DIR):
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "har_website.settings")
 
-from django.core.wsgi import get_wsgi_application
-from django.core.management import call_command
-from django.db import connection
+try:
+    from django.core.wsgi import get_wsgi_application
+    application = get_wsgi_application()
+    app = application
+except Exception:
+    _startup_err = traceback.format_exc()
 
-application = get_wsgi_application()
+    def _error_app(environ, start_response):
+        body = f"HAR Startup Error:\n{_startup_err}".encode("utf-8")
+        start_response("500 Internal Server Error", [("Content-Type", "text/plain; charset=utf-8")])
+        return [body]
 
-_INIT_LOCK = threading.Lock()
-_DB_READY = False
-
-
-def _ensure_database_migrated():
-    global _DB_READY
-    if _DB_READY:
-        return
-    with _INIT_LOCK:
-        if _DB_READY:
-            return
-        try:
-            tables = connection.introspection.table_names()
-            if "core_activityprediction" not in tables or "auth_user" not in tables:
-                call_command("migrate", "--noinput", verbosity=0)
-        except Exception:
-            try:
-                call_command("migrate", "--noinput", verbosity=0)
-            except Exception as exc:
-                print("Auto-migrate warning:", exc)
-        _DB_READY = True
-
-
-def app(environ, start_response):
-    _ensure_database_migrated()
-    return application(environ, start_response)
+    application = _error_app
+    app = _error_app
